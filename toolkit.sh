@@ -5,7 +5,7 @@
 # Telegram: https://t.me/anonymous_modder_king | https://t.me/+XFqcVyz9T78yYjg1
 # For your own devices/networks and authorized testing only.
 
-VERSION="1.0.1"
+VERSION="1.1.0"
 TG_CHANNEL="https://t.me/anonymous_modder_king"
 TG_GROUP="https://t.me/+XFqcVyz9T78yYjg1"
 
@@ -60,50 +60,89 @@ get_ip() {
   printf '%s' "$ip"
 }
 
-# ---------- 1. Network scanner ----------
+# ---------- 1. Network scanner (powerful) ----------
+vendor_of() {
+  local mac=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | cut -c1-8)
+  case "$mac" in
+    00:1A:2B*|3C:5A:B4*|F4:F5:D8*|54:60:09*|94:EB:2C*) echo "Google";;
+    00:1B:63*|3C:15:C2*|F0:18:98*|AC:BC:32*|8C:85:90*) echo "Apple";;
+    5C:3C:27*|84:25:DB*|CC:07:AB*|E8:50:8B*|28:27:BF*) echo "Samsung";;
+    64:09:80*|78:11:DC*|F8:A4:5F*|50:8F:4C*|9C:99:A0*) echo "Xiaomi";;
+    00:E0:FC*|48:DB:50*|AC:E2:D3*|E4:C7:22*) echo "Huawei";;
+    B0:BE:76*|50:C7:BF*|60:32:B1*|98:DA:C4*) echo "TP-Link";;
+    00:14:6C*|1C:7E:E5*|C0:FF:D4*) echo "Netgear";;
+    00:1E:58*|1C:B7:2C*|90:9A:4A*) echo "D-Link";;
+    00:0C:29*|00:50:56*) echo "VMware";;
+    08:00:27*) echo "VirtualBox";;
+    *) echo "—";;
+  esac
+}
+mac_of() {
+  local ip="$1" mac=""
+  mac=$(ip neigh show "$ip" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="lladdr") print $(i+1)}')
+  [ -z "$mac" ] && mac=$(arp -n "$ip" 2>/dev/null | awk 'NR==2{print $3}')
+  [ -z "$mac" ] && mac=$(awk -v ip="$ip" '$1==ip{print $4}' /proc/net/arp 2>/dev/null)
+  [ "$mac" = "00:00:00:00:00:00" ] && mac=""
+  printf '%s' "${mac:-—}"
+}
+name_of() {
+  local ip="$1" name=""
+  name=$(getent hosts "$ip" 2>/dev/null | awk '{print $2}')
+  [ -z "$name" ] && name=$(nslookup "$ip" 2>/dev/null | awk -F'= ' '/name/{gsub(/\.$/,"",$2); print $2; exit}')
+  if [ -z "$name" ] && command -v nmblookup >/dev/null 2>&1; then
+    name=$(nmblookup -A "$ip" 2>/dev/null | awk '/<00>/{print $1; exit}')
+  fi
+  if [ -z "$name" ] && command -v avahi-resolve-address >/dev/null 2>&1; then
+    name=$(avahi-resolve-address "$ip" 2>/dev/null | awk '{print $2}')
+  fi
+  printf '%s' "${name:-unknown-device}"
+}
+latency_of() {
+  ping -c1 -W1 "$1" 2>/dev/null | awk -F'time=' '/time=/{split($2,a," "); print a[1]"ms"; exit}'
+}
 net_scan() {
-  header; loading "Network scanner"
+  header; loading "Powerful network scanner"
   local myip base
   myip=$(get_ip)
   if [ -z "$myip" ]; then
-    printf '  ⚠️ Could not auto-detect IP. Enter your network base (e.g. 192.168.1): '
-    read -r base
-    [ -z "$base" ] && base="192.168.1"
-    myip="$base.?"
+    printf '  ⚠️ Could not auto-detect IP. Enter network base (e.g. 192.168.1): '
+    read -r base; [ -z "$base" ] && base="192.168.1"; myip="$base.?"
   else
     base=$(echo "$myip" | cut -d. -f1-3)
   fi
-  printf '  🌐 Your IP: %s%s%s   Network: %s.0/24\n\n' "$(c 82)" "$myip" "$R" "$base"
-  echo "  Scanning devices (fast parallel scan)..."
+  printf '  🌐 Your IP: %s%s%s   Network: %s.0/24\n' "$(c 82)" "$myip" "$R" "$base"
+  echo "  🔍 Phase 1: fast parallel ping sweep (254 hosts)..."
   local tmp; tmp=$(mktemp)
-  if command -v nmap >/dev/null 2>&1; then
-    nmap --unprivileged -sT -Pn --open -p 22,53,80,443,8080,8443 "$base.0/24" 2>/dev/null | \
-      awk '/Nmap scan report/{ip=$NF} /open/{print ip"  open: "$1" "$3}' > "$tmp"
-  fi
-  # ping sweep for device discovery + names
   for i in $(seq 1 254); do
     ( ping -c1 -W1 "$base.$i" >/dev/null 2>&1 && echo "$base.$i" >> "$tmp.ping" ) &
     [ $((i % 64)) -eq 0 ] && wait
   done; wait
-  printf '\n  %s%-16s %-28s %s%s\n' "$(c 51)" "IP ADDRESS" "DEVICE NAME" "OPEN PORTS" "$R"
-  printf '  %s\n' "────────────────────────────────────────────────────────"
-  local count=0 ip name ports
+  echo "  🔍 Phase 2: deep port + service scan (nmap)..."
+  if command -v nmap >/dev/null 2>&1; then
+    nmap --unprivileged -sT -Pn -sV --version-light --open \
+      -p 21,22,23,53,80,443,445,554,631,1883,3306,3389,5000,5900,8000,8080,8443,8888,9000,10000,27017,49152 \
+      "$base.0/24" 2>/dev/null > "$tmp.nmap"
+  fi
+  printf '\n  %s%-15s %-22s %-18s %-10s %s%s\n' "$(c 51)" "IP" "DEVICE NAME" "MAC ADDRESS" "VENDOR" "LATENCY" "$R"
+  printf '  %s\n' "────────────────────────────────────────────────────────────────────────"
+  local count=0 ip name mac vendor lat ports report="$HOME/network-report-$(date +%Y%m%d-%H%M%S).txt"
+  : > "$report"
   if [ -f "$tmp.ping" ]; then
     while read -r ip; do
       count=$((count+1))
-      name=$(getent hosts "$ip" 2>/dev/null | awk '{print $2}')
-      [ -z "$name" ] && name=$(nslookup "$ip" 2>/dev/null | awk -F'= ' '/name/{print $2}' | head -1)
-      [ -z "$name" ] && name="unknown-device"
+      name=$(name_of "$ip"); mac=$(mac_of "$ip"); vendor=$(vendor_of "$mac"); lat=$(latency_of "$ip")
       [ "$ip" = "$myip" ] && name="$name (you)"
       [ "$ip" = "$base.1" ] && name="$name (router)"
-      ports=$(grep "^$ip " "$tmp" 2>/dev/null | awk '{printf "%s ", $3}')
-      printf '  %-16s %-28s %s\n' "$ip" "$name" "${ports:-—}"
+      ports=$(awk -v ip="$ip" '/Nmap scan report/{cur=$NF} cur==ip && /open/{printf "     %s %s %s\n",$1,$3,$4}' "$tmp.nmap" 2>/dev/null)
+      printf '  %-15s %-22s %-18s %-10s %s\n' "$ip" "$name" "$mac" "$vendor" "${lat:-—}"
+      [ -n "$ports" ] && printf '%s\n' "$ports"
+      { echo "$ip  $name  MAC:$mac  Vendor:$vendor  Latency:${lat:-—}"; [ -n "$ports" ] && echo "$ports"; } >> "$report"
     done <<EOF
 $(sort -t. -k4 -n "$tmp.ping" | uniq)
 EOF
   fi
-  printf '\n  ✅ %s device(s) online on your Wi-Fi\n' "$count"
-  rm -f "$tmp" "$tmp.ping"
+  printf '\n  ✅ %s device(s) online   💾 Report: %s\n' "$count" "$report"
+  rm -f "$tmp" "$tmp.ping" "$tmp.nmap"
   pause
 }
 
