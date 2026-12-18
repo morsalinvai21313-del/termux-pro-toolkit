@@ -5,7 +5,7 @@
 # Telegram: https://t.me/anonymous_modder_king | https://t.me/+XFqcVyz9T78yYjg1
 # For your own devices/networks and authorized testing only.
 
-VERSION="1.0.0"
+VERSION="1.0.1"
 TG_CHANNEL="https://t.me/anonymous_modder_king"
 TG_GROUP="https://t.me/+XFqcVyz9T78yYjg1"
 
@@ -46,13 +46,33 @@ header() {
   gradient '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'
 }
 
+
+get_ip() {
+  local ip=""
+  ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  [ -z "$ip" ] && ip=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{split($2,a,"/"); print a[1]; exit}')
+  [ -z "$ip" ] && ip=$(ip -4 addr 2>/dev/null | awk '/inet / && $2 !~ /^127\./ {split($2,a,"/"); print a[1]; exit}')
+  [ -z "$ip" ] && ip=$(ifconfig wlan0 2>/dev/null | awk '/inet /{print $2; exit}')
+  [ -z "$ip" ] && ip=$(ifconfig 2>/dev/null | awk '/inet / && $2 != "127.0.0.1" {print $2; exit}')
+  if [ -z "$ip" ] && command -v termux-wifi-connectioninfo >/dev/null 2>&1; then
+    ip=$(termux-wifi-connectioninfo 2>/dev/null | awk -F'"' '/"ip"/{print $4; exit}')
+  fi
+  printf '%s' "$ip"
+}
+
 # ---------- 1. Network scanner ----------
 net_scan() {
   header; loading "Network scanner"
   local myip base
-  myip=$(hostname -I 2>/dev/null | awk '{print $1}')
-  [ -z "$myip" ] && { echo "❌ No network connection found."; pause; return; }
-  base=$(echo "$myip" | cut -d. -f1-3)
+  myip=$(get_ip)
+  if [ -z "$myip" ]; then
+    printf '  ⚠️ Could not auto-detect IP. Enter your network base (e.g. 192.168.1): '
+    read -r base
+    [ -z "$base" ] && base="192.168.1"
+    myip="$base.?"
+  else
+    base=$(echo "$myip" | cut -d. -f1-3)
+  fi
   printf '  🌐 Your IP: %s%s%s   Network: %s.0/24\n\n' "$(c 82)" "$myip" "$R" "$base"
   echo "  Scanning devices (fast parallel scan)..."
   local tmp; tmp=$(mktemp)
@@ -148,7 +168,7 @@ wifi_info() {
   else
     echo "  📶 Install Termux:API app + 'pkg install termux-api' for full Wi-Fi info."
   fi
-  printf '\n  🌐 Your IP : %s\n' "$(hostname -I 2>/dev/null | awk '{print $1}')"
+  printf '\n  🌐 Your IP : %s\n' "$(get_ip)"
   printf '  📡 Gateway : %s\n' "$(ip route 2>/dev/null | awk '/default/{print $3; exit}')"
   printf '  🔎 DNS     : %s\n' "$(awk '/nameserver/{print $2; exit}' /etc/resolv.conf 2>/dev/null)"
   printf '\n  ⚡ Internet speed test (download):\n'
